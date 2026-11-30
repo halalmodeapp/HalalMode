@@ -169,10 +169,11 @@ test('waitlist and auth home surfaces use a compact How it works action, not the
   const howItWorks = readFileSync(`${root}/site/how-it-works.html`, 'utf8');
   assert.doesNotMatch(waitlist, /cardsTitle|cardsBody|Halal Cards\. Learn and play together/);
   assert.match(waitlist, /href="\/how-it-works"><span data-i18n="navHow">/);
+  assert.match(waitlist, /<footer[^>]*data-site-footer>\s*<a href="\/app\/privacy"[^>]*>Privacy Notice<\/a>/);
   // One footer for every public page, written by site/site-footer.js.
   for (const page of ['index', 'how-it-works', 'refer']) {
     const html = readFileSync(`${root}/site/${page}.html`, 'utf8');
-    assert.match(html, /<footer[^>]*data-site-footer><\/footer>/, `${page} uses the shared footer`);
+    assert.match(html, /<footer[^>]*data-site-footer>[\s\S]*?<\/footer>/, `${page} uses the shared footer`);
     assert.match(html, /src="\/site-footer\.js[^"]*"><\/script>\s*<script src="\/i18n\.js/, `${page} fills the footer before translating`);
   }
   for (const image of ['introductions', 'privacy', 'conversation', 'halal-cards']) {
@@ -204,7 +205,7 @@ test('public-site crawler metadata points to only the canonical marketing routes
   assert.match(refer, /<link rel="canonical" href="https:\/\/halalmo\.de\/refer">/);
   assert.match(
     robots,
-    /^User-agent: \*\nAllow: \/\n# The app is not open yet; only the waitlist pages should be found\.\nDisallow: \/app\/\n\nSitemap: https:\/\/halalmo\.de\/sitemap\.xml\n$/
+    /^User-agent: \*\nAllow: \/\n# The app is not open yet; only the waitlist pages should be found\.\nAllow: \/app\/privacy\$\nDisallow: \/app\/\n\nSitemap: https:\/\/halalmo\.de\/sitemap\.xml\n$/
   );
   assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]), [
     'https://halalmo.de/',
