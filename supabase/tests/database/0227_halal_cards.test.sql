@@ -43,11 +43,11 @@ select pg_temp.act_as(1);
 select is(get_halal_cards_session((select id from saved))->'answers'->'q:first', '{"theirReady":true}'::jsonb, 'partner answer stays sealed');
 -- Both clients may have computed a single remaining seat before seeing either answer.
 select submit_halal_cards_answer((select id from saved), 'q:first', '{"self":1}', 'guest');
-select is((select awaiting from halal_cards_sessions where id = (select id from saved)), null, 'second answer overrides stale client attention');
+select is((select awaiting from halal_cards_sessions where id = (select id from saved)), 'reveal', 'second answer marks the reveal ready');
 select is((select version from halal_cards_sessions where id = (select id from saved)), 4, 'each new answer fences stale state writes');
-select ok(not (get_halal_cards_attention() ? pg_temp.connection()::text), 'host has no answer debt after both answers');
+select ok(get_halal_cards_attention() ? pg_temp.connection()::text, 'host can find the ready reveal');
 select pg_temp.act_as(2);
-select ok(not (get_halal_cards_attention() ? pg_temp.connection()::text), 'guest has no answer debt after both answers');
+select ok(get_halal_cards_attention() ? pg_temp.connection()::text, 'guest can find the ready reveal');
 select throws_ok(format($$select advance_halal_cards_session(%L, 2, '{"kind":"quiz","cursor":1}', false)$$, (select id from saved)),
   '40001', 'This session has moved on', 'an advance computed before the answers is stale');
 select advance_halal_cards_session((select id from saved), 4, '{"kind":"quiz","cursor":1}', false, 'both');

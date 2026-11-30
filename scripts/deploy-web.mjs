@@ -43,7 +43,7 @@ const exportDir = join(tempRoot, 'expo');
 const pagesDir = join(tempRoot, 'pages');
 
 try {
-  const skip = new Set(['node_modules', '.wrangler', 'package.json', 'package-lock.json', 'logo-effect-src.js', 'halftone-src.js', 'halftone-src.d.ts', 'scene-warp.d.ts']);
+  const skip = new Set(['node_modules', '.wrangler', 'package.json', 'package-lock.json', 'logo-effect-src.js', 'halftone-src.js', 'halftone-src.d.ts', 'scene-warp.d.ts', 'stage.js']);
   cpSync('site', pagesDir, { recursive: true, filter: (path) => !skip.has(path.split(/[\\/]/).pop()) });
 
   const { TERMS, PRIVACY } = await import(pathToFileURL(resolve('src/data/legalDocuments.ts')).href);

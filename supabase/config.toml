@@ -30,7 +30,7 @@ enabled = true
 # Production values: `supabase config push` applies this file to the live
 # project, so local addresses are only extra allowed returns, never the default.
 site_url = "https://halalmo.de/app"
-additional_redirect_urls = ["https://halalmo.de/app", "https://halalmo.de/app/**", "https://*.halalmode.pages.dev/**", "halalmode://**", "exp://127.0.0.1:8081", "http://localhost:8081/**", "http://localhost:8082/**"]
+additional_redirect_urls = ["https://halalmo.de/app", "https://halalmo.de/app/**", "https://halalmo.de/admin", "https://halalmo.de/invite", "https://app-preview.halalmode.pages.dev/**", "halalmode://**"]
 enable_signup = true
 enable_anonymous_sign_ins = false
 

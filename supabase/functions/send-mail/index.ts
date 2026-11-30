@@ -97,6 +97,7 @@ async function moderationEmail(item: Moderation, client: any) {
       : '<p>The photo could not be linked.</p>';
   }
   if (item.kind === 'marital') shown = '<p>Their marital status changed. Look at the member in the admin panel.</p>';
+  if (item.kind === 'selfie') shown = '<p>A verification selfie needs human review. Open Selfies in the admin panel.</p>';
   const what = item.kind === 'photo'
     ? (item.decision === 'remove' ? 'Photo removed automatically' : 'Photo needs a look')
     : item.kind === 'marital' ? 'Marital status changed'
@@ -274,6 +275,7 @@ function resend(apiKey: string): Send {
         'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify({ from: FROM, to: [to], subject, html }),
+      signal: AbortSignal.timeout(10_000),
     });
     if (response.ok) return null;
     const body = await response.text();
@@ -286,6 +288,7 @@ function ses(region: string, accessKeyId: string, secretAccessKey: string): Send
   return async (to, subject, html) => {
     const response = await aws.fetch(`https://email.${region}.amazonaws.com/v2/email/outbound-emails`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         FromEmailAddress: FROM,
@@ -329,7 +332,9 @@ interface SesAccount {
 async function sesMailer(region: string, accessKeyId: string, secretAccessKey: string): Promise<Mailer | null> {
   const aws = new AwsClient({ accessKeyId, secretAccessKey, region, service: 'ses' });
   // An uncertain account response must not switch a retry to another provider.
-  const response = await aws.fetch(`https://email.${region}.amazonaws.com/v2/email/account`);
+  const response = await aws.fetch(`https://email.${region}.amazonaws.com/v2/email/account`, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) throw new Error('SES account check failed');
   const account = (await response.json()) as SesAccount;
   if (account.ProductionAccessEnabled !== true || account.SendingEnabled !== true) return null;
@@ -366,6 +371,7 @@ async function mailer(): Promise<Mailer | null> {
 const RUN_BUDGET_MS = 50_000;
 
 Deno.serve(async (request) => {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
   const client = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
   const verified = await client.rpc('verify_mail_worker_secret', {
     p_secret: request.headers.get('x-mail-worker-secret') ?? '',

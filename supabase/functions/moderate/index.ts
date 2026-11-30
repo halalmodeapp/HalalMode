@@ -136,6 +136,7 @@ async function askLuna(
 ): Promise<{ text: string; model: string }> {
   const { result, model } = await withLuna(openai, (selectedModel) => openai.responses.create({
     model: selectedModel,
+    service_tier: 'flex',
     instructions,
     input: [{ role: 'user', content }] as never,
     max_output_tokens: 200,
@@ -146,10 +147,8 @@ async function askLuna(
 
 async function judgeSelfie(
   openai: OpenAI,
-  client: AdminClient,
-  path: string,
+  image: string,
 ): Promise<LunaVerdict & { model: string }> {
-  const image = await imageUrl(client, SELFIE_BUCKET, path);
   const { text, model } = await askLuna(
     openai,
     'selfie_reading',
@@ -167,14 +166,13 @@ async function judgePhoto(
   openai: OpenAI,
   client: AdminClient,
   userId: string,
-  path: string,
+  photo: string,
 ): Promise<LunaVerdict & { model: string }> {
   const selfiePath = await client.rpc('verified_selfie_path_service', { p_user_id: userId });
   if (selfiePath.error) throw new Error(`selfie lookup failed: ${selfiePath.error.message}`);
   const selfie = typeof selfiePath.data === 'string' && selfiePath.data
     ? await imageUrl(client, SELFIE_BUCKET, selfiePath.data)
     : null;
-  const photo = await imageUrl(client, PHOTO_BUCKET, path);
   const content: Array<Record<string, unknown>> = [
     {
       type: 'input_text',
@@ -227,7 +225,10 @@ async function refreshBlurredCopies(client: AdminClient): Promise<{ made: number
   for (const item of (Array.isArray(due.data) ? due.data : []) as { user_id: string; path: string }[]) {
     try {
       const file = await client.storage.from(PHOTO_BUCKET).download(item.path);
-      if (file.error || !file.data) continue;
+      if (file.error || !file.data) {
+        await client.rpc('mark_photo_blur_failed_service', { p_user_id: item.user_id, p_path: item.path, p_permanent: false });
+        continue;
+      }
       const image = await Image.decode(new Uint8Array(await file.data.arrayBuffer()));
       // 12 pixels wide is a colour wash, not a face; the app blurs it again.
       const small = image.resize(12, Image.RESIZE_AUTO);
@@ -237,7 +238,10 @@ async function refreshBlurredCopies(client: AdminClient): Promise<{ made: number
       await client.rpc('mark_photo_blurred_service', { p_user_id: item.user_id, p_path: item.path });
       made += 1;
     } catch (error) {
-      // A format the decoder cannot read (WebP) just has no copy; the app shows a plain tile.
+      // A format the decoder cannot read (WebP/HEIC) or corrupt file is marked
+      // failed so it does not starve the 10-item queue on every future run.
+      const permanent = /\.(webp|heic|heif)$/i.test(item.path) || /unsupported|decode/i.test(String(error));
+      await client.rpc('mark_photo_blur_failed_service', { p_user_id: item.user_id, p_path: item.path, p_permanent: permanent });
       console.error('blur failed', item.path, String(error));
     }
   }
@@ -245,6 +249,7 @@ async function refreshBlurredCopies(client: AdminClient): Promise<{ made: number
 }
 
 Deno.serve(async (request) => {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
   const client = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
   const verified = await client.rpc('verify_mail_worker_secret', {
     p_secret: request.headers.get('x-mail-worker-secret') ?? '',
@@ -266,7 +271,7 @@ Deno.serve(async (request) => {
 
   if (!Deno.env.get('OPENAI_API_KEY')) return Response.json({ purged, blurred, error: 'OPENAI_API_KEY is not set' }, { status: 503 });
 
-  const openai = new OpenAI();
+  const openai = new OpenAI({ timeout: 25_000, maxRetries: 0 });
   const claimToken = crypto.randomUUID();
   const claimed = await client.rpc('claim_moderation_fenced_service', { p_limit: 10, p_claim_token: claimToken });
   if (claimed.error) return new Response('claim failed', { status: 500 });
@@ -290,16 +295,17 @@ Deno.serve(async (request) => {
       let checkedBy = MODEL;
       if (item.kind === 'selfie' || item.kind === 'photo') {
         const bucket = item.kind === 'selfie' ? SELFIE_BUCKET : PHOTO_BUCKET;
+        const downloaded = await imageUrl(client, bucket, item.ref);
         // The free harm check first: nothing explicit goes any further.
         verdict = await judge(openai, [
-          { type: 'image_url', image_url: { url: await imageUrl(client, bucket, item.ref) } },
+          { type: 'image_url', image_url: { url: downloaded } },
         ], true);
         if (verdict.decision === 'allow') {
           // Then Luna reads every photo that comes through: is it a real
           // camera photo, and is it the person in the selfie.
           const luna = item.kind === 'selfie'
-            ? await judgeSelfie(openai, client, item.ref)
-            : await judgePhoto(openai, client, item.user_id, item.ref);
+            ? await judgeSelfie(openai, downloaded)
+            : await judgePhoto(openai, client, item.user_id, downloaded);
           verdict = { decision: luna.decision, reason: luna.reason };
           checkedBy = luna.model;
         }

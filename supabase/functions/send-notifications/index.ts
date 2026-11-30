@@ -336,6 +336,7 @@ Deno.serve(async (request) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
         const text = await response.text();
@@ -414,6 +415,7 @@ async function checkReceipts(client: ServiceClient): Promise<number> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ ids }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return 0;
   const body = await response.json() as { data?: Record<string, { status: string; message?: string; details?: { error?: string } }> };

@@ -4,7 +4,7 @@
  * object after this service records a short-lived magic-byte validation.
  */
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { cleanJpeg, cleanPng } from '../_shared/imageMetadata.ts';
+import { cleanJpeg, cleanPng, cleanWebp } from '../_shared/imageMetadata.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -114,7 +114,7 @@ Deno.serve(async (request) => {
     return reply({ error: 'Invalid media validation request' }, 400);
   }
 
-  const match = path.match(new RegExp(`^(${UUID})/(${UUID})\\.([a-z]+)$`));
+  const match = path.match(new RegExp(`^(${UUID})/(${UUID})\\.([a-z0-9]+)$`));
   if (!match || match[1] !== userId) return reply({ error: 'Invalid media path' }, 403);
   const extension = match[3];
   const expectedExtensions = mediaType === 'photo'
@@ -144,8 +144,12 @@ Deno.serve(async (request) => {
 
   // A photo must be a well-formed image, and leaves without location, device or time details.
   let stored: Uint8Array = bytes;
-  if (detectedMime === 'image/jpeg' || detectedMime === 'image/png') {
-    const cleaned = detectedMime === 'image/jpeg' ? cleanJpeg(bytes) : cleanPng(bytes);
+  if (detectedMime === 'image/jpeg' || detectedMime === 'image/png' || detectedMime === 'image/webp') {
+    const cleaned = detectedMime === 'image/jpeg'
+      ? cleanJpeg(bytes)
+      : detectedMime === 'image/png'
+        ? cleanPng(bytes)
+        : cleanWebp(bytes);
     if (!cleaned) return reply({ error: 'Uploaded bytes do not match the file type' }, 415);
     if (cleaned.length !== bytes.length) {
       const rewritten = await admin.storage.from(bucket)

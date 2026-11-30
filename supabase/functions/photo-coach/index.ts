@@ -43,7 +43,10 @@ Deno.serve(async (request) => {
   const language = LANGUAGES[typeof requested === 'string' ? requested : 'en'] ?? LANGUAGES.en!;
 
   const claimed = await admin.rpc('photo_coach_claim_service', { p_user: me });
-  if (claimed.error) return reply({ error: claimed.error.message }, 500);
+  if (claimed.error) {
+    console.error('photo coach claim failed:', claimed.error.message);
+    return reply({ error: 'Unable to start photo review' }, 500);
+  }
   const { token: claim, photos, reason } = claimed.data as { token: string | null; photos: string[]; reason?: string };
 
   if (!claim) return reply({ looked: 0, asked: 0, reason });
@@ -58,6 +61,7 @@ Deno.serve(async (request) => {
       const image = `data:${type};base64,${encodeBase64(new Uint8Array(await file.data.arrayBuffer()))}`;
       const ask = (model: string) => openai.responses.create({
         model,
+        service_tier: 'flex',
         instructions: photoAdviceInstructions(language),
         input: [{ role: 'user', content: [
           { type: 'input_text', text: 'Here is my profile photo. How can I make it better?' },
@@ -68,7 +72,9 @@ Deno.serve(async (request) => {
         text: { format: { type: 'json_schema', name: 'photo_advice', strict: true, schema: PHOTO_ADVICE_SCHEMA as unknown as Record<string, unknown> } },
       });
       let model = COACH_MODEL;
-      const answer = await ask(COACH_MODEL).catch(() => {
+      const answer = await ask(COACH_MODEL).catch((err: unknown) => {
+        const status = (err as { status?: number } | null)?.status;
+        if (model === FALLBACK_MODEL || (status !== 404 && status !== 400)) throw err;
         model = FALLBACK_MODEL;
         return ask(FALLBACK_MODEL);
       });

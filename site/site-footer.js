@@ -24,13 +24,17 @@
   }
 
   document.querySelectorAll('[data-site-footer]').forEach(function (footer) {
+    const privacy = footer.querySelector('a[data-i18n="navPrivacy"]');
     footer.textContent = '';
     const copy = el('span', { class: 'footer-copy' });
     copy.append('© ' + new Date().getFullYear() + ' ', el('span', { 'data-brand-name': '' }, 'Halal Mode'));
     const links = el('span', { class: 'footer-links' });
     LINKS.forEach(function (link) {
       if (link[0] === here) return;
-      links.append(el('a', { href: link[0], 'data-i18n': link[1] }, link[2]), ' · ');
+      const anchor = link[1] === 'navPrivacy' && privacy
+        ? privacy
+        : el('a', { href: link[0], 'data-i18n': link[1] }, link[2]);
+      links.append(anchor, ' · ');
     });
     links.append(el('span', { 'data-i18n': 'questions' }, 'Questions?'), ' ', el('a', { href: 'mailto:' + EMAIL }, EMAIL));
     footer.append(copy, links);

@@ -131,9 +131,10 @@ Deno.serve(async (request) => {
 
   let summary = '';
   try {
-    const openai = new OpenAI();
+    const openai = new OpenAI({ timeout: 25_000, maxRetries: 0 });
     const { result } = await withLuna(openai, (model) => openai.responses.create({
       model,
+      service_tier: 'flex',
       instructions,
       input: transcript,
       max_output_tokens: 500,

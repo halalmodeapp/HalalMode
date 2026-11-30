@@ -120,11 +120,36 @@
   }
 
   // ---------------------------------------------------------------- sign-in
+  const PKCE_KEY = 'hm.invite.pkce';
+  function b64url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function createPkce() {
+    const raw = new Uint8Array(32);
+    crypto.getRandomValues(raw);
+    const verifier = b64url(raw);
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)).then(function (hash) {
+      return { verifier: verifier, challenge: b64url(new Uint8Array(hash)) };
+    });
+  }
   function returnAddress() { return location.origin + '/invite?ref=' + encodeURIComponent(code); }
   function oauth(provider) {
     if (DEMO) { show('step-working'); setTimeout(function () { finish({ state: 'claimed', name: inviter && inviter.name }); }, 600); return; }
     store.set(PENDING, code);
-    location.assign(URL_BASE + '/auth/v1/authorize?provider=' + provider + '&redirect_to=' + encodeURIComponent(returnAddress()));
+    createPkce().then(function (pkce) {
+      sessionStorage.setItem(PKCE_KEY, pkce.verifier);
+      location.assign(
+        URL_BASE + '/auth/v1/authorize?provider=' + provider +
+        '&code_challenge=' + encodeURIComponent(pkce.challenge) +
+        '&code_challenge_method=S256' +
+        '&redirect_to=' + encodeURIComponent(returnAddress())
+      );
+    }).catch(function () {
+      $('start-note').textContent = t('inviteFailed');
+      $('start-note').className = 'note bad';
+    });
   }
   $('btn-apple').addEventListener('click', function () { oauth('apple'); });
   $('btn-google').addEventListener('click', function () { oauth('google'); });
@@ -195,7 +220,28 @@
   }
 
   // ---------------------------------------------------------------- start
+  const searchParams = new URLSearchParams(location.search);
+  const authCode = !DEMO && searchParams.get('code');
   const hash = new URLSearchParams(location.hash.slice(1));
+  if (authCode && code) {
+    const verifier = sessionStorage.getItem(PKCE_KEY);
+    sessionStorage.removeItem(PKCE_KEY);
+    history.replaceState(null, '', location.pathname + '?ref=' + encodeURIComponent(code) + (PREVIEW ? '&preview' : ''));
+    if (verifier) {
+      show('step-working');
+      Promise.all([
+        request('/rest/v1/rpc/referral_inviter', { body: { p_code: code } }).then(function (r) { inviter = r; }, function () { return null; }),
+        request('/auth/v1/token?grant_type=pkce', { body: { auth_code: authCode, code_verifier: verifier } }),
+      ]).then(function (results) {
+        const tokens = results[1];
+        if (!tokens || !tokens.access_token) throw new Error('missing token');
+        completeSignIn(tokens.access_token);
+      }).catch(function () {
+        $('step-other').dataset.state = 'failed'; show('step-other'); renderOther('failed');
+      });
+      return;
+    }
+  }
   if (hash.get('access_token') && code) {
     history.replaceState(null, '', location.pathname + '?ref=' + encodeURIComponent(code) + (PREVIEW ? '&preview' : ''));
     request('/rest/v1/rpc/referral_inviter', { body: { p_code: code } }).then(function (r) { inviter = r; }, function () { return null; })

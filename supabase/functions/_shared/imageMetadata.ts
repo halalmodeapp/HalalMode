@@ -50,6 +50,42 @@ export function cleanJpeg(bytes: Uint8Array): Uint8Array | null {
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const PNG_DROPPED = new Set(['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME']);
+const WEBP_DROPPED = new Set(['EXIF', 'XMP ']);
+
+export function cleanWebp(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.length < 12 || !startsWithAscii(bytes, 0, 'RIFF') || !startsWithAscii(bytes, 8, 'WEBP')) return null;
+  const riffSize = (bytes[4]! | (bytes[5]! << 8) | (bytes[6]! << 16) | (bytes[7]! << 24)) >>> 0;
+  if (riffSize + 8 > bytes.length) return null;
+  const limit = riffSize + 8;
+  const chunks: Uint8Array[] = [];
+  let at = 12;
+  while (at + 8 <= limit) {
+    const fourcc = String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+    const size = (bytes[at + 4]! | (bytes[at + 5]! << 8) | (bytes[at + 6]! << 16) | (bytes[at + 7]! << 24)) >>> 0;
+    const padded = size + (size % 2);
+    const end = at + 8 + padded;
+    if (end > limit) return null;
+    if (!WEBP_DROPPED.has(fourcc)) {
+      const slice = new Uint8Array(bytes.subarray(at, end));
+      // Clear EXIF (0x08) and XMP (0x04) presence flags in VP8X extended header.
+      if (fourcc === 'VP8X' && slice.length >= 12) {
+        slice[8] = slice[8]! & ~0x0c;
+      }
+      chunks.push(slice);
+    }
+    at = end;
+  }
+  if (at !== limit || chunks.length === 0) return null;
+  const header = new Uint8Array(12);
+  header.set(bytes.subarray(0, 12), 0);
+  const bodySize = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const nextRiffSize = (4 + bodySize) >>> 0;
+  header[4] = nextRiffSize & 0xff;
+  header[5] = (nextRiffSize >>> 8) & 0xff;
+  header[6] = (nextRiffSize >>> 16) & 0xff;
+  header[7] = (nextRiffSize >>> 24) & 0xff;
+  return join([header, ...chunks]);
+}
 
 export function cleanPng(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 8 || !PNG_SIGNATURE.every((value, index) => bytes[index] === value)) return null;

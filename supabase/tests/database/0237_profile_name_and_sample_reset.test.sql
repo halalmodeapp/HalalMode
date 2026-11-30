@@ -1,6 +1,6 @@
 begin;
 set local search_path = public, extensions, halal_mode_private;
-select plan(10);
+select plan(12);
 
 create function pg_temp.member(n int) returns uuid language sql immutable as $$
   select ('00000000-0000-0000-0000-0000000237' || lpad(n::text, 2, '0'))::uuid;
@@ -35,9 +35,16 @@ select ok(not claim_profile_completion_message(),'the next device cannot claim i
 
 select lives_ok($$select restart_my_sample_round()$$,'tester can generate sample cards');
 create temp table old_demo as select r.id from rounds r join demo_rounds d on d.round_id=r.id where r.user_id=auth.uid();
-select lives_ok($$select restart_my_sample_round()$$,'tester can repeat the sample flow immediately');
+insert into rounds(user_id, tier, opens_at, expires_at, cycle_date)
+values (auth.uid(), 'free', now() + interval '1 hour', now() + interval '25 hours', current_date + 1);
+select lives_ok($$select restart_my_sample_round()$$,'tester can restart while a league round is scheduled');
 select ok(exists(select 1 from rounds r join demo_rounds d on d.round_id=r.id
   join introductions i on i.round_id=r.id where r.user_id=auth.uid() and r.id not in(select id from old_demo)),
   'the restart opens a fresh sample round with cards');
+select ok(exists(select 1 from rounds r where r.user_id=auth.uid() and r.cycle_date=current_date+1
+  and r.opens_at > now() and r.submitted_at is null), 'the scheduled league round is preserved');
+update rounds set opens_at=now() - interval '1 minute' where user_id=auth.uid() and cycle_date=current_date+1;
+select throws_ok($$select restart_my_sample_round()$$,'22023','Sample round unavailable (has_round)',
+  'an active league round still takes precedence');
 select * from finish();
 rollback;

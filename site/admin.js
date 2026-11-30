@@ -242,8 +242,32 @@
   function rpc(name, args) {
     return fresh().then(function () { return request('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} }); });
   }
+  const PKCE_KEY = 'hm.admin.pkce';
+  function b64url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function createPkce() {
+    const raw = new Uint8Array(32);
+    crypto.getRandomValues(raw);
+    const verifier = b64url(raw);
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)).then(function (hash) {
+      return { verifier: verifier, challenge: b64url(new Uint8Array(hash)) };
+    });
+  }
   function signIn() {
-    location.assign(URL_BASE + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(location.origin + '/admin'));
+    createPkce().then(function (pkce) {
+      sessionStorage.setItem(PKCE_KEY, pkce.verifier);
+      location.assign(
+        URL_BASE + '/auth/v1/authorize?provider=google' +
+        '&code_challenge=' + encodeURIComponent(pkce.challenge) +
+        '&code_challenge_method=S256' +
+        '&redirect_to=' + encodeURIComponent(location.origin + '/admin')
+      );
+    }).catch(function () {
+      showSignIn('Your browser blocked secure sign-in setup. Please try again.');
+    });
   }
   function signOut(scope, message) {
     if (!DEMO && state.session) {
@@ -1759,17 +1783,39 @@
   }
 
   // ---------------------------------------------------------------- boot
+  const bootParams = new URLSearchParams(location.search);
+  const authCode = !DEMO && bootParams.get('code');
+  if (authCode) {
+    const verifier = sessionStorage.getItem(PKCE_KEY);
+    sessionStorage.removeItem(PKCE_KEY);
+    history.replaceState(null, '', location.pathname);
+    if (!verifier) {
+      showSignIn('Sign-in expired. Please try again.');
+      return;
+    }
+    request('/auth/v1/token?grant_type=pkce', {
+      method: 'POST',
+      auth: 'anon',
+      body: { auth_code: authCode, code_verifier: verifier },
+    }).then(function (t) {
+      save(fromTokens(t));
+      start();
+    }).catch(function () {
+      showSignIn('Sign-in didn’t finish. Please try again.');
+    });
+    return;
+  }
   if (!DEMO && location.hash.indexOf('access_token=') >= 0) {
-    // Back from Google: Supabase puts the session in the URL fragment.
+    // Fallback for legacy implicit redirects.
     const p = new URLSearchParams(location.hash.slice(1));
     save(fromTokens({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token'), expires_in: p.get('expires_in') }));
     history.replaceState(null, '', location.pathname);
-  } else if (!DEMO && /(^|[#&])error=/.test(location.hash)) {
-    const q = new URLSearchParams(location.hash.slice(1));
+  } else if (!DEMO && (/(^|[#&])error=/.test(location.hash) || bootParams.get('error'))) {
+    const q = bootParams.get('error') ? bootParams : new URLSearchParams(location.hash.slice(1));
     history.replaceState(null, '', location.pathname);
     showSignIn(q.get('error_description') || 'Sign-in didn’t finish. Please try again.');
     return;
   }
-  if (new URLSearchParams(location.search).get('preview') === 'signin') showSignIn();
+  if (bootParams.get('preview') === 'signin') showSignIn();
   else start();
 })();
