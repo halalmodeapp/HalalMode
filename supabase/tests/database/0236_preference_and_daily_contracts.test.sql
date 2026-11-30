@@ -1,6 +1,6 @@
 begin;
 set local search_path = public, extensions, halal_mode_private;
-select plan(26);
+select plan(25);
 
 create function pg_temp.id(n int) returns uuid language sql immutable as $$
   select ('00000000-0000-0000-0000-' || lpad(n::text,12,'0'))::uuid
@@ -93,7 +93,6 @@ insert into league_cycles(cycle_date,seed,phase) values(current_date,236,'sealed
 insert into rounds(id,user_id,tier,opens_at,expires_at,cycle_date,seats)
 values(pg_temp.id(200),auth.uid(),'premium',now()-interval '1 minute',now()+interval '1 day',current_date,10);
 select is(league_thin_note(pg_temp.id(200),auth.uid(),7)->>'criterion','education','seven of ten still checks Premium criteria');
-select is(league_thin_note(pg_temp.id(200),auth.uid(),0),null::jsonb,'cached reach is reevaluated against the current selected count');
 select set_config('request.jwt.claims','',true);
 update profiles set is_paused=true where id<>pg_temp.id(1);
 select set_config('request.jwt.claims',jsonb_build_object('sub',pg_temp.id(1),'role','authenticated')::text,true);

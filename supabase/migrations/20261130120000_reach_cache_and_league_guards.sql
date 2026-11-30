@@ -4,8 +4,12 @@
 -- 3. Align accepts_row empty-string occupation handling with src/matching/league.ts.
 
 -- Cached short-set notes are valid only while matching inputs are unchanged.
-create sequence halal_mode_private.member_reach_cache_epoch;
-revoke all on sequence halal_mode_private.member_reach_cache_epoch from public, anon, authenticated;
+create table halal_mode_private.member_reach_cache_epoch (
+  singleton boolean primary key default true check (singleton),
+  epoch bigint not null default 0
+);
+insert into halal_mode_private.member_reach_cache_epoch (singleton, epoch) values (true, 0);
+revoke all on table halal_mode_private.member_reach_cache_epoch from public, anon, authenticated;
 
 create function halal_mode_private.bump_member_reach_cache_epoch()
 returns trigger
@@ -14,7 +18,7 @@ security definer
 set search_path = pg_catalog, halal_mode_private
 as $$
 begin
-  perform nextval('halal_mode_private.member_reach_cache_epoch'::regclass);
+  update halal_mode_private.member_reach_cache_epoch set epoch = epoch + 1 where singleton;
   return null;
 end;
 $$;
@@ -68,7 +72,7 @@ begin
   if not exists (select 1 from league_cycles where cycle_date = r.cycle_date and phase = 'sealed') then
     return null;
   end if;
-  select last_value into cache_epoch from halal_mode_private.member_reach_cache_epoch;
+  select epoch into cache_epoch from halal_mode_private.member_reach_cache_epoch where singleton;
   if r.thin->>'epoch' = cache_epoch::text then
     if (r.thin->>'reach')::int <= p_count
       and (r.thin->>'gain')::int > 0
